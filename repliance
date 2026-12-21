@@ -7,6 +7,7 @@
 #   ./repliance backups            verified backups, newest first
 #   ./repliance restore <name>     restore a backup: stop the app, restore, start (README: Restore)
 #   ./repliance mail-password      store the SMTP password in the secret volume
+#   ./repliance sms-secret         store the SMS sender's key or token in the secret volume
 #   ./repliance license-status     read ./license again and show the license state
 #   ./repliance status             containers and health
 set -eu
@@ -36,7 +37,18 @@ case "${1:-help}" in
         printf '%s' "$password" | $compose run --rm -T --no-deps init mail-password
         $compose up -d --force-recreate app worker scheduler
         ;;
+    # --- WP-19 ---
+    sms-secret)
+        printf 'SMS key or token (input hidden): ' >&2
+        stty -echo 2>/dev/null || true
+        IFS= read -r secret
+        stty echo 2>/dev/null || true
+        echo >&2
+        printf '%s' "$secret" | $compose run --rm -T --no-deps init sms-secret
+        $compose up -d --force-recreate app worker scheduler
+        ;;
+    # --- Ende WP-19 ---
     license-status) $compose exec app repliance-entrypoint license:check ;;
     status) $compose ps ;;
-    *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' ;;
+    *) sed -n '2,12p' "$0" | sed 's/^# \{0,1\}//' ;;
 esac

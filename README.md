@@ -12,11 +12,13 @@ Der Stack besteht aus:
 | `app`, `worker`, `scheduler` | Weboberfläche, Hintergrundaufträge, Zeitplan |
 | `backup` | tägliches, geprüftes Backup in `./backups` |
 
+Die Dienste verbinden sich direkt mit `pgsql`. Ein Connection-Pooler im Transaktionsmodus (z. B. PgBouncer) wird nicht unterstützt, weil er die Sitzungseinstellungen der App verliert.
+
 ## Inbetriebnahme in fünf Schritten
 
 1. **Server:** eine VM bzw. ein Server mit Docker (Engine ≥ 24, Compose v2) oder Podman (≥ 4.7 mit `podman compose`), 2 CPU, 4 GB RAM. Davor steht ein Reverse Proxy mit TLS-Zertifikat, z. B. Traefik oder nginx.
 2. **Repository laden:** `git clone https://github.com/blackcoregmbh/repliance-deploy.git && cd repliance-deploy`
-3. **Einstellungen:** `cp .env.example .env` und die mit (*) markierten Werte setzen: `REPLIANCE_HOST`, `APP_URL` (https), `TRUSTED_PROXIES` (Adresse des Proxys), `MAIL_*` ohne Passwort. Den Zugang wählen Sie über `COMPOSE_FILE` (siehe [Reverse Proxy](#reverse-proxy)). Braucht Ihr SMTP-Server eine Anmeldung, hinterlegen Sie das Passwort nach dem ersten Start mit `./repliance mail-password`. Es liegt dann im Secret-Volume und nicht in `.env`. Ein `MAIL_PASSWORD` in `.env` funktioniert weiterhin, ist aber in `docker inspect` sichtbar, und das Log warnt davor.
+3. **Einstellungen:** `cp .env.example .env` und die mit (*) markierten Werte setzen: `REPLIANCE_HOST`, `APP_URL` (https), `TRUSTED_PROXIES` (Adresse des Proxys), `MAIL_*` ohne Passwort. Den Zugang wählen Sie über `COMPOSE_FILE` (siehe [Reverse Proxy](#reverse-proxy)). Braucht Ihr SMTP-Server eine Anmeldung, hinterlegen Sie das Passwort nach dem ersten Start mit `./repliance mail-password`. Es liegt dann im Secret-Volume und nicht in `.env`. Ein `MAIL_PASSWORD` in `.env` funktioniert weiterhin, ist aber in `docker inspect` sichtbar, und das Log warnt davor. Optional richten Sie SMS für Eskalationen ein ([SMS](#sms-optional)).
 4. **Lizenz:** die Lizenzdatei aus dem Kundenbereich in den Ordner `license/` legen, z. B. `license/muster-gmbh.repliance-license`.
 5. **Starten:** `docker compose up -d`
 
@@ -143,6 +145,26 @@ docker compose run --rm --no-deps --entrypoint sh backup -c 'rm -rf /app/storage
 - Hochladen über die Lizenzseite in der App geht weiterhin.
 - `./repliance license-status` liest den Ordner sofort ein und zeigt den Zustand.
 - Ohne gültige Lizenz bleibt alles lesbar, Schreiben ist gesperrt.
+
+<!-- WP-19 SMS-Eskalation -->
+## SMS (optional)
+
+Eskalationsstufen können zusätzlich eine kurze SMS senden. Sie enthält nur Art, Stufe, Frist, Einheit und, bei Konten, einen Link, nie Titel, Prüfgegenstand oder Namen. Den Versandweg legen Sie nur in `.env` fest, nie in der App:
+
+| `SMS_SENDER` | Versand | Einstellungen |
+| --- | --- | --- |
+| `log` (Standard) | kein Versand | – |
+| `telnyx` | über Ihr Telnyx-Konto | `SMS_FROM` (Absendernummer) und/oder `TELNYX_MESSAGING_PROFILE_ID`; API-Schlüssel mit `./repliance sms-secret` |
+| `http` | über Ihr eigenes SMS-Gateway | `SMS_GATEWAY_URL` (https); Token mit `./repliance sms-secret` |
+| `mail` | über ein Mail-zu-SMS-Gateway und Ihren SMTP-Server | `SMS_MAIL_ADDRESS`, z. B. `+{number}@sms.example.com` |
+
+- **Geheimnisse:** `./repliance sms-secret` fragt den Schlüssel bzw. Token verdeckt ab, legt ihn je nach `SMS_SENDER` im Secret-Volume ab (`telnyx_key` oder `sms_gateway_token`) und startet die App neu. Wie beim SMTP-Passwort funktionieren `TELNYX_KEY` bzw. `SMS_GATEWAY_TOKEN` in `.env` weiterhin, sind aber in `docker inspect` sichtbar, und das Log warnt davor. Setzen Sie zuerst `SMS_SENDER` und rufen Sie dann `./repliance sms-secret` auf.
+- **HTTP-Gateway:** Die App sendet `POST` mit JSON `{"to": "+43…", "text": "…"}` und `Authorization: Bearer <Token>`. Jede 2xx-Antwort gilt als angenommen. Nach 10 Sekunden ohne Antwort oder bei einem Fehler versucht es die Warteschlange erneut, insgesamt fünfmal.
+- **Nummern:** Jede Person hinterlegt ihre Nummer selbst unter „Profil“. Sie gilt erst nach Bestätigung per Code. Administratoren sehen nur, ob eine Nummer hinterlegt ist.
+- **Ohne Versandweg** (oder ohne bestätigte Nummer) bekommen Konten die E-Mail. Externe reine SMS-Empfänger werden übersprungen. Beides steht im Versandprotokoll der Aufgabe.
+- **Prüfen:** In der App unter „Einstellungen → SMS“ (Recht „Einheiten verwalten“ an der Wurzel) stehen der aktive Versandweg ohne Geheimnisse und „Test-SMS senden“ an die eigene bestätigte Nummer. Kommt nichts an: `docker compose logs worker | grep -i sms`.
+- Bei einer nur lesbaren Lizenz pausiert der Versand wie bei E-Mails.
+<!-- Ende WP-19 -->
 
 ## Podman
 

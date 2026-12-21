@@ -21,6 +21,10 @@ x-app-secrets: &app-secrets
     APP_KEY_FILE: /run/repliance-secrets/app/app_key
     DB_PASSWORD_FILE: /run/repliance-secrets/app/db_app_password
     MAIL_PASSWORD_FILE: /run/repliance-secrets/app/mail_password
+    # --- WP-19: SMS sender secrets, empty until ./repliance sms-secret ---
+    TELNYX_KEY_FILE: /run/repliance-secrets/app/telnyx_key
+    SMS_GATEWAY_TOKEN_FILE: /run/repliance-secrets/app/sms_gateway_token
+    # --- Ende WP-19 ---
 
 x-panel: &panel
     <<: [*image, *hardening]
