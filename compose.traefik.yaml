@@ -1,0 +1,25 @@
+# Optional: way in through your Traefik (v3, Docker provider). Enable in .env:
+#   COMPOSE_FILE=compose.yaml:compose.traefik.yaml
+# The app port is never published; only Traefik reaches it over TRAEFIK_NETWORK. Router, service
+# and middleware are named after COMPOSE_PROJECT_NAME, so several installations can share Traefik.
+# TRUSTED_PROXIES must be Traefik's address on that network (README: Reverse proxy).
+services:
+    app:
+        networks: [backend, egress, traefik]
+        labels:
+            - traefik.enable=true
+            - traefik.docker.network=${TRAEFIK_NETWORK:?set TRAEFIK_NETWORK in .env}
+            - traefik.http.routers.${COMPOSE_PROJECT_NAME:-repliance}.rule=Host(`${REPLIANCE_HOST:?set REPLIANCE_HOST in .env}`)
+            - traefik.http.routers.${COMPOSE_PROJECT_NAME:-repliance}.entrypoints=${TRAEFIK_ENTRYPOINT:-websecure}
+            - traefik.http.routers.${COMPOSE_PROJECT_NAME:-repliance}.tls=true
+            - traefik.http.routers.${COMPOSE_PROJECT_NAME:-repliance}.middlewares=${COMPOSE_PROJECT_NAME:-repliance}-hsts
+            - traefik.http.routers.${COMPOSE_PROJECT_NAME:-repliance}.service=${COMPOSE_PROJECT_NAME:-repliance}
+            # HSTS: browsers use https only for this host (one year).
+            - traefik.http.middlewares.${COMPOSE_PROJECT_NAME:-repliance}-hsts.headers.stsSeconds=31536000
+            - traefik.http.services.${COMPOSE_PROJECT_NAME:-repliance}.loadbalancer.server.port=8000
+            - traefik.http.services.${COMPOSE_PROJECT_NAME:-repliance}.loadbalancer.healthcheck.path=/up
+
+networks:
+    traefik:
+        name: ${TRAEFIK_NETWORK}
+        external: true

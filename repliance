@@ -1,0 +1,42 @@
+#!/usr/bin/env sh
+# Repliance · optional shortcuts. Everything also works with plain `docker compose` (README.md).
+# Uses `docker compose`; set COMPOSE="podman compose" for Podman.
+#
+#   ./repliance setup-token        setup link while the setup wizard is still open
+#   ./repliance backup-now         verified backup now (into ./backups)
+#   ./repliance backups            verified backups, newest first
+#   ./repliance restore <name>     restore a backup: stop the app, restore, start (README: Restore)
+#   ./repliance mail-password      store the SMTP password in the secret volume
+#   ./repliance license-status     read ./license again and show the license state
+#   ./repliance status             containers and health
+set -eu
+cd "$(dirname "$0")"
+compose=${COMPOSE:-docker compose}
+
+case "${1:-help}" in
+    setup-token) $compose exec app repliance-entrypoint setup-token ;;
+    backup-now) $compose run --rm --no-deps backup backup run manual ;;
+    backups) $compose run --rm --no-deps backup backup list ;;
+    restore)
+        [ -n "${2:-}" ] || { echo "usage: ./repliance restore <name> (see ./repliance backups)" >&2; exit 1; }
+        # The app stays stopped while the data is replaced; on any error the restore puts the
+        # previous state back, and the services start again either way.
+        $compose stop app worker scheduler
+        rc=0
+        $compose run --rm --no-deps backup backup restore "$2" || rc=$?
+        $compose up -d
+        exit "$rc"
+        ;;
+    mail-password)
+        printf 'SMTP password (input hidden): ' >&2
+        stty -echo 2>/dev/null || true
+        IFS= read -r password
+        stty echo 2>/dev/null || true
+        echo >&2
+        printf '%s' "$password" | $compose run --rm -T --no-deps init mail-password
+        $compose up -d --force-recreate app worker scheduler
+        ;;
+    license-status) $compose exec app repliance-entrypoint license:check ;;
+    status) $compose ps ;;
+    *) sed -n '2,11p' "$0" | sed 's/^# \{0,1\}//' ;;
+esac

@@ -1,0 +1,162 @@
+# Repliance · on-premise installation (Docker Compose or Podman Compose). See README.md.
+#
+#   cp .env.example .env    # adjust APP_URL, REPLIANCE_HOST, TRUSTED_PROXIES, MAIL_*
+#   cp <your>.repliance-license license/
+#   docker compose up -d
+#
+# Update: docker compose pull && docker compose up -d
+# Order on every `up`: init (secrets) → pgsql → migrate (backup + migration only when needed)
+# → app, worker, scheduler, backup. The app container itself never migrates.
+
+x-image: &image
+    image: ${REPLIANCE_IMAGE:-ghcr.io/blackcoregmbh/repliance-panel}:${REPLIANCE_TAG:-1}
+
+x-hardening: &hardening
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ['no-new-privileges:true']
+
+x-app-secrets: &app-secrets
+    APP_KEY_FILE: /run/repliance-secrets/app/app_key
+    DB_PASSWORD_FILE: /run/repliance-secrets/app/db_app_password
+    MAIL_PASSWORD_FILE: /run/repliance-secrets/app/mail_password
+
+x-panel: &panel
+    <<: [*image, *hardening]
+    env_file: .env
+    environment:
+        <<: *app-secrets
+        DB_HOST: pgsql
+        DB_PORT: '5432'
+        REPLIANCE_LICENSE_DIR: /app/license
+        # The backup service records its runs; the panel warns the administrators about problems.
+        BACKUP_MONITORING: 'true'
+    volumes:
+        - storage:/app/storage
+        - secrets-app:/run/repliance-secrets/app:ro
+        - ./license:/app/license:ro
+    networks: [backend, egress]
+    depends_on:
+        migrate:
+            condition: service_completed_successfully
+    restart: unless-stopped
+    stop_grace_period: 30s
+
+# migrate and backup run as root inside the container: they write ./backups on the host, whatever
+# user owns it. Only the capabilities for that are kept.
+x-operator: &operator
+    <<: [*image, *hardening]
+    user: '0:0'
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    env_file: .env
+    environment:
+        <<: *app-secrets
+        DB_HOST: pgsql
+        DB_PORT: '5432'
+        DB_OWNER_PASSWORD_FILE: /run/repliance-secrets/admin/db_owner_password
+        REPLIANCE_APP_KEY_FILE: /run/repliance-secrets/app/app_key
+    networks: [backend]
+
+services:
+    init:
+        <<: [*image, *hardening]
+        command: init
+        env_file: .env
+        volumes:
+            - secrets-app:/run/repliance-secrets/app
+            - secrets-admin:/run/repliance-secrets/admin
+        network_mode: none
+        restart: 'no'
+
+    pgsql:
+        image: ${REPLIANCE_POSTGRES_IMAGE:-postgres:18.7-alpine}
+        environment:
+            POSTGRES_USER: postgres
+            POSTGRES_PASSWORD_FILE: /run/repliance-secrets/admin/db_superuser_password
+            POSTGRES_DB: ${DB_DATABASE:-repliance}
+            DB_OWNER_USERNAME: ${DB_OWNER_USERNAME:-repliance_owner}
+            DB_OWNER_PASSWORD_FILE: /run/repliance-secrets/admin/db_owner_password
+            DB_USERNAME: ${DB_USERNAME:-repliance_app}
+            DB_PASSWORD_FILE: /run/repliance-secrets/app/db_app_password
+        volumes:
+            # PostgreSQL 18 images keep their data below /var/lib/postgresql/<major>/.
+            - database:/var/lib/postgresql
+            - ./initdb:/docker-entrypoint-initdb.d:ro
+            - secrets-app:/run/repliance-secrets/app:ro
+            - secrets-admin:/run/repliance-secrets/admin:ro
+        networks: [backend]
+        shm_size: 256m
+        depends_on:
+            init:
+                condition: service_completed_successfully
+        healthcheck:
+            test: ['CMD-SHELL', 'pg_isready -U postgres -d "$${POSTGRES_DB}"']
+            interval: 5s
+            timeout: 5s
+            retries: 30
+        restart: unless-stopped
+        stop_grace_period: 60s
+
+    # One-shot before the app: with pending migrations a verified backup first, then migrate --force;
+    # always the app role's privileges. Fails → app, worker and scheduler do not start.
+    migrate:
+        <<: *operator
+        command: migrate
+        volumes:
+            - storage:/app/storage:ro
+            - secrets-app:/run/repliance-secrets/app:ro
+            - secrets-admin:/run/repliance-secrets/admin:ro
+            - ./backups:/backups
+        depends_on:
+            pgsql:
+                condition: service_healthy
+        restart: 'no'
+
+    app:
+        <<: *panel
+        command: serve
+
+    worker:
+        <<: *panel
+        command: worker
+
+    scheduler:
+        <<: *panel
+        command: scheduler
+
+    # Daily verified backup into ./backups (REPLIANCE_BACKUP_TIME, UTC). Unhealthy after a failure.
+    backup:
+        <<: *operator
+        command: [backup, daemon]
+        volumes:
+            - storage:/app/storage
+            - secrets-app:/run/repliance-secrets/app
+            - secrets-admin:/run/repliance-secrets/admin:ro
+            - ./backups:/backups
+        depends_on:
+            migrate:
+                condition: service_completed_successfully
+        healthcheck:
+            test: ['CMD', 'repliance-backup', 'health']
+            interval: 5m
+            timeout: 10s
+            start_period: 10m
+        restart: unless-stopped
+
+networks:
+    # Database traffic only, no way out and no way in.
+    backend:
+        internal: true
+    # Outbound (SMTP) and, with compose.port.yaml, the published port. Fixed subnet so that the
+    # gateway address is known for TRUSTED_PROXIES.
+    egress:
+        ipam:
+            config:
+                - subnet: ${REPLIANCE_EGRESS_SUBNET:-10.231.71.0/24}
+
+volumes:
+    database:
+    storage:
+    secrets-app:
+    secrets-admin:

@@ -1,0 +1,8 @@
+# Local to each installation; never commit.
+/.env
+/.env.*
+!/.env.example
+/license/*
+!/license/.gitkeep
+/backups/*
+!/backups/.gitkeep
