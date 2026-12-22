@@ -67,7 +67,7 @@ Die App verweigert den Start, wenn `TRUSTED_PROXIES` leer ist oder zu viel vertr
 | Sie nutzen | `REPLIANCE_TAG` | Sie erhalten |
 | --- | --- | --- |
 | öffentliche Beta | `0` | alle Beta-Versionen 0.x, nie automatisch 1.0 |
-| Abo | `1` | alle Versionen 1.x |
+| Testlizenz oder Abo | `1` | alle Versionen 1.x |
 | Versionslizenz | die gekaufte Nebenversion, z. B. `1.1` | nur Fehlerbehebungen und Sicherheitsupdates 1.1.x |
 
 - Eine volle Versionsnummer wie `1.1.4` bleibt fest auf dieser Version, auch bei Sicherheitsupdates.
