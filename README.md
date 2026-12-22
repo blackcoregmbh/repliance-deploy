@@ -37,7 +37,7 @@ Prüfen Sie den Stand mit `docker compose ps`: Alle Dienste müssen `healthy` se
 Der App-Port ist nie direkt erreichbar. Repliance spricht nur HTTP hinter dem Proxy, nach außen gilt nur https.
 
 **Traefik** (`COMPOSE_FILE=compose.yaml:compose.traefik.yaml`)
-- `TRAEFIK_NETWORK` ist das externe Docker-Netz, in dem Traefik läuft, `TRAEFIK_ENTRYPOINT` der https-Einstiegspunkt.
+- `TRAEFIK_NETWORK` ist das externe Docker-Netz, in dem Traefik läuft, `TRAEFIK_ENTRYPOINT` der https-Einstiegspunkt, `TRAEFIK_HTTP_ENTRYPOINT` der http-Einstiegspunkt (Anfragen dort werden auf https umgeleitet).
 - Router, Dienst und Middleware heißen nach `COMPOSE_PROJECT_NAME`. Mehrere Installationen können also denselben Traefik nutzen.
 - HSTS ist gesetzt (ein Jahr).
 - Für ACME ergänzen Sie in `compose.traefik.yaml` das Label `traefik.http.routers.<projekt>.tls.certresolver=<resolver>`.

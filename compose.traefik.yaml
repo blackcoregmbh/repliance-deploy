@@ -14,6 +14,13 @@ services:
             - traefik.http.routers.${COMPOSE_PROJECT_NAME:-repliance}.tls=true
             - traefik.http.routers.${COMPOSE_PROJECT_NAME:-repliance}.middlewares=${COMPOSE_PROJECT_NAME:-repliance}-hsts
             - traefik.http.routers.${COMPOSE_PROJECT_NAME:-repliance}.service=${COMPOSE_PROJECT_NAME:-repliance}
+            # Plain http redirects to https: the session cookie is Secure, a login over http would fail.
+            - traefik.http.routers.${COMPOSE_PROJECT_NAME:-repliance}-http.rule=Host(`${REPLIANCE_HOST}`)
+            - traefik.http.routers.${COMPOSE_PROJECT_NAME:-repliance}-http.entrypoints=${TRAEFIK_HTTP_ENTRYPOINT:-web}
+            - traefik.http.routers.${COMPOSE_PROJECT_NAME:-repliance}-http.middlewares=${COMPOSE_PROJECT_NAME:-repliance}-https
+            - traefik.http.routers.${COMPOSE_PROJECT_NAME:-repliance}-http.service=${COMPOSE_PROJECT_NAME:-repliance}
+            - traefik.http.middlewares.${COMPOSE_PROJECT_NAME:-repliance}-https.redirectscheme.scheme=https
+            - traefik.http.middlewares.${COMPOSE_PROJECT_NAME:-repliance}-https.redirectscheme.permanent=true
             # HSTS: browsers use https only for this host (one year).
             - traefik.http.middlewares.${COMPOSE_PROJECT_NAME:-repliance}-hsts.headers.stsSeconds=31536000
             - traefik.http.services.${COMPOSE_PROJECT_NAME:-repliance}.loadbalancer.server.port=8000
