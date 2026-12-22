@@ -1,6 +1,6 @@
 # Repliance · on-premise installation (Docker Compose or Podman Compose). See README.md.
 #
-#   cp .env.example .env    # adjust APP_URL, REPLIANCE_HOST, TRUSTED_PROXIES, MAIL_*
+#   cp .env.example .env    # adjust REPLIANCE_TAG, APP_URL, REPLIANCE_HOST, TRUSTED_PROXIES, MAIL_*
 #   cp <your>.repliance-license license/
 #   docker compose up -d
 #
@@ -8,8 +8,9 @@
 # Order on every `up`: init (secrets) → pgsql → migrate (backup + migration only when needed)
 # → app, worker, scheduler, backup. The app container itself never migrates.
 
+# No default channel: nobody gets another minor version without having chosen it.
 x-image: &image
-    image: ${REPLIANCE_IMAGE:-ghcr.io/blackcoregmbh/repliance-panel}:${REPLIANCE_TAG:-1}
+    image: '${REPLIANCE_IMAGE:-ghcr.io/blackcoregmbh/repliance-panel}:${REPLIANCE_TAG:?set it in .env, e.g. 0 (beta), 1 (subscription) or 1.1 (version license), see README.md, section Versionen}'
 
 x-hardening: &hardening
     read_only: true
@@ -54,7 +55,7 @@ x-operator: &operator
     user: '0:0'
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
     env_file: .env
-    environment:
+    environment: &operator-environment
         <<: *app-secrets
         DB_HOST: pgsql
         DB_PORT: '5432'
@@ -107,7 +108,11 @@ services:
     migrate:
         <<: *operator
         command: migrate
+        environment:
+            <<: *operator-environment
+            REPLIANCE_LICENSE_DIR: /app/license # read before a migration: is the new version covered?
         volumes:
+            - ./license:/app/license:ro
             - storage:/app/storage:ro
             - secrets-app:/run/repliance-secrets/app:ro
             - secrets-admin:/run/repliance-secrets/admin:ro

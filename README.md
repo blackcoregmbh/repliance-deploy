@@ -18,7 +18,7 @@ Die Dienste verbinden sich direkt mit `pgsql`. Ein Connection-Pooler im Transakt
 
 1. **Server:** eine VM bzw. ein Server mit Docker (Engine ≥ 24, Compose v2) oder Podman (≥ 4.7 mit `podman compose`), 2 CPU, 4 GB RAM. Davor steht ein Reverse Proxy mit TLS-Zertifikat, z. B. Traefik oder nginx.
 2. **Repository laden:** `git clone https://github.com/blackcoregmbh/repliance-deploy.git && cd repliance-deploy`
-3. **Einstellungen:** `cp .env.example .env` und die mit (*) markierten Werte setzen: `REPLIANCE_HOST`, `APP_URL` (https), `TRUSTED_PROXIES` (Adresse des Proxys), `MAIL_*` ohne Passwort. Den Zugang wählen Sie über `COMPOSE_FILE` (siehe [Reverse Proxy](#reverse-proxy)). Braucht Ihr SMTP-Server eine Anmeldung, hinterlegen Sie das Passwort nach dem ersten Start mit `./repliance mail-password`. Es liegt dann im Secret-Volume und nicht in `.env`. Ein `MAIL_PASSWORD` in `.env` funktioniert weiterhin, ist aber in `docker inspect` sichtbar, und das Log warnt davor. Optional richten Sie SMS für Eskalationen ein ([SMS](#sms-optional)).
+3. **Einstellungen:** `cp .env.example .env` und die mit (*) markierten Werte setzen: `REPLIANCE_TAG` (siehe [Versionen](#versionen)), `REPLIANCE_HOST`, `APP_URL` (https), `TRUSTED_PROXIES` (Adresse des Proxys), `MAIL_*` ohne Passwort. Den Zugang wählen Sie über `COMPOSE_FILE` (siehe [Reverse Proxy](#reverse-proxy)). Braucht Ihr SMTP-Server eine Anmeldung, hinterlegen Sie das Passwort nach dem ersten Start mit `./repliance mail-password`. Es liegt dann im Secret-Volume und nicht in `.env`. Ein `MAIL_PASSWORD` in `.env` funktioniert weiterhin, ist aber in `docker inspect` sichtbar, und das Log warnt davor. Optional richten Sie SMS für Eskalationen ein ([SMS](#sms-optional)).
 4. **Lizenz:** die Lizenzdatei aus dem Kundenbereich in den Ordner `license/` legen, z. B. `license/muster-gmbh.repliance-license`.
 5. **Starten:** `docker compose up -d`
 
@@ -60,21 +60,37 @@ Der App-Port ist nie direkt erreichbar. Repliance spricht nur HTTP hinter dem Pr
 
 Die App verweigert den Start, wenn `TRUSTED_PROXIES` leer ist oder zu viel vertraut, also bei `*`, bei Netzen größer als /8 (IPv4) bzw. /32 (IPv6) und bei Hostnamen.
 
+## Versionen
+
+`REPLIANCE_TAG` in `.env` legt fest, welche Versionen `docker compose pull` holt. Einen Standard gibt es nicht: Fehlt der Wert, bricht `docker compose` mit einem Hinweis ab.
+
+| Sie nutzen | `REPLIANCE_TAG` | Sie erhalten |
+| --- | --- | --- |
+| öffentliche Beta | `0` | alle Beta-Versionen 0.x, nie automatisch 1.0 |
+| Abo | `1` | alle Versionen 1.x |
+| Versionslizenz | die gekaufte Nebenversion, z. B. `1.1` | nur Fehlerbehebungen und Sicherheitsupdates 1.1.x |
+
+- Eine volle Versionsnummer wie `1.1.4` bleibt fest auf dieser Version, auch bei Sicherheitsupdates.
+- `latest` folgt der höchsten Version über alle Hauptversionen hinweg. Für den Betrieb raten wir davon ab.
+- **Von der Beta zu 1.0:** Tragen Sie `1` bzw. `1.0` ein, legen Sie Ihre neue Lizenz in `license/` und führen Sie das Update aus.
+- **Neue Nebenversion mit Versionslizenz:** Legen Sie zuerst die neue Lizenz in `license/`, tragen Sie dann z. B. `1.2` ein und führen Sie das Update aus.
+
 ## Update
 
 ```sh
 docker compose pull && docker compose up -d
 ```
 
-`REPLIANCE_TAG` legt den Kanal fest:
-- `1` folgt allen 1.x-Versionen.
-- `1.4` erhält nur Fehlerbehebungen von 1.4.
-- `1.4.2` bleibt fest auf dieser Version.
-- `latest` folgt immer der höchsten Version, auch über Hauptversionen hinweg. Für den Betrieb empfehlen wir die Hauptversion, also z. B. `1`.
-
 Kanäle laufen nie zurück: Eine Fehlerbehebung für eine ältere Linie (z. B. 1.3.5 nach 1.4.0) bewegt `1` und `latest` nicht.
 
 Hat die neue Version Migrationen, sperrt `migrate` die App kurz aus. Dann erstellt der Dienst ein geprüftes Backup (`backups/<zeit>-pre-migrate-…`) und migriert. Danach starten `app`, `worker` und `scheduler` mit der neuen Version. Ohne ausstehende Migration entsteht kein Backup.
+
+**Lizenz deckt die neue Version nicht ab:** Bei einer Versionslizenz stoppt `migrate` vor dem Backup und der Migration. Die Datenbank bleibt unverändert, die App startet nicht, und `docker compose logs migrate` zeigt `UPDATE STOPPED`. Sie haben drei Möglichkeiten:
+- **Bei Ihrer Version bleiben:** `REPLIANCE_TAG` auf Ihre Nebenversion setzen, z. B. `1.1`, dann `docker compose pull && docker compose up -d`.
+- **Neue Version kaufen:** die neue Lizenzdatei in `license/` legen, dann `docker compose up -d`.
+- **Trotzdem aktualisieren:** `REPLIANCE_ALLOW_UNCOVERED_VERSION=1.2` (die neue Nebenversion) in `.env` setzen, dann `docker compose up -d`. Bestehendes bleibt bearbeitbar, Neues lässt sich nicht anlegen. Der Wert gilt nur für diese Nebenversion.
+
+Hat die neue Version keine Migrationen, startet sie ohne diesen Halt, und die App läuft im Bearbeitungsmodus. Zurück geht es dann allein über `REPLIANCE_TAG`.
 
 **Rückfall:** Scheitert die Migration, startet die App nicht. `docker compose up -d` meldet dann `service "migrate" didn't complete successfully`. `docker compose logs migrate` nennt das gültige Backup von vor dem Update und die vorherige Version.
 
@@ -177,6 +193,8 @@ Eskalationsstufen können zusätzlich eine kurze SMS senden. Sie enthält nur Ar
 
 | Bild | Lösung |
 | --- | --- |
+| `required variable REPLIANCE_TAG is missing a value` | Den Versionskanal in `.env` eintragen ([Versionen](#versionen)). |
+| `UPDATE STOPPED: your license does not cover version …` | Versionskanal zurücksetzen oder neue Lizenz einlegen ([Update](#update)). |
 | `migrate` endet mit Fehler | `docker compose logs migrate`: Dort stehen das Backup und der Rückweg ([Update](#update)). |
 | `app` startet nicht: `TRUSTED_PROXIES …` | Tragen Sie die echte Proxy-Adresse ein ([Reverse Proxy](#reverse-proxy)). |
 | `APP_URL must start with https://` | `APP_URL` korrigieren. |
